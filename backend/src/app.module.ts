@@ -1,3 +1,6 @@
+import { DatabaseModule } from './database/database.module.js';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { WriteInterceptor } from './common/write.interceptor.js';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -17,24 +20,21 @@ import { RequestModule } from './request/request.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { TeachModule } from './teach/teach.module.js';
 import { BackupModule } from './backup/backup.module.js';
+
 // Recreate __dirname for ES Module scope
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 @Module({
   imports: [
-    TypeOrmModule.forRoot({
-      type: 'better-sqlite3', 
-      database: resolve(__dirname, '../../pjDB.db'),
-      logging: true,
+    DatabaseModule,
+    ServeStaticModule.forRoot({
+      rootPath: join(process.cwd(), 'uploads'),
+      serveRoot: '/api/uploads',
+      serveStaticOptions: {
+        fallthrough: false,
+        index: false,
+      },
     }),
-  ServeStaticModule.forRoot({
-    rootPath: resolve(__dirname, '../uploads'),
-    serveRoot: '/api/uploads',
-    serveStaticOptions: {
-      fallthrough: false,
-      index: false,
-    },
-  }),
     AuthModule,
     ProfileModule,
     DepartmentModule,
@@ -48,6 +48,6 @@ const __dirname = dirname(__filename);
     BackupModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, {provide: APP_INTERCEPTOR, useClass: WriteInterceptor}],
 })
 export class AppModule {}

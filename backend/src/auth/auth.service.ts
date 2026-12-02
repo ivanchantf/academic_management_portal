@@ -1,4 +1,6 @@
-import { Injectable, OnModuleInit, Req } from '@nestjs/common';
+import { JWT_SECRET } from './session.js';
+import { Injectable, BadRequestException, OnModuleInit, Req } from '@nestjs/common';
+import { isoDate, positiveId } from '../common/validation.js';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
@@ -16,8 +18,10 @@ export class AuthService  {
     }
   // Execute raw SQL
   async login(username: string, password: string) {
+    if (typeof username !== 'string' || !username.trim() || username.length > 150 || typeof password !== 'string' || !password) {
+      throw new BadRequestException('Username and password are required.');
+    }
     let result;
-    let hashedPassword = await this.hashPassword(password);
 
     let account = await this.dataSource.query(`SELECT 
     Accounts.*, 
@@ -35,19 +39,17 @@ LEFT JOIN Staffs ON Users.User_ID = Staffs.User_ID
 LEFT JOIN Students ON Users.User_ID = Students.User_ID
 LEFT JOIN Departments ON Users.DID=Departments.DID
 WHERE Accounts.Username = ?;`, [username])
-    console.log(account)
     if (account.length === 0) {
       return { success: false, message: 'User not found' };
     }
     if(!await this.comparePassword(password, account[0].PasswordHash)){
       return { success: false, message: 'Incorrect password' };
     }
-    console.log('Login successful for user:', username);
 
     const { PasswordHash, ...userWithoutPassword } = account[0];
 
-    let token= this.jwtService.sign({ ...userWithoutPassword },{
-      secret: process.env.JWT_SECRET||'amp_secret', // Use the secret from environment variables or a default value
+    let token= this.jwtService.sign({ User_ID: userWithoutPassword.User_ID },{
+      secret: JWT_SECRET, // Use the secret from environment variables or a default value
       expiresIn: '1d', // Token expires in 1 day
     });
 
@@ -55,8 +57,9 @@ WHERE Accounts.Username = ?;`, [username])
   }
 
   async changePassword(user: any, oldPassword: string, newPassword: string) {
-    console.log('change password is called')
-    console.log(user)
+    if (typeof oldPassword !== 'string' || !oldPassword || typeof newPassword !== 'string' || !newPassword || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      throw new BadRequestException('Provide the current password and a new password of at most 72 bytes.');
+    }
     let account = await this.dataSource.query(`SELECT * FROM Accounts WHERE Accounts.Username = ?;`, [user.Username])
     if(!await this.comparePassword(oldPassword,account[0].PasswordHash )){
       return{success:false,message:'Incorrect password'};
@@ -71,6 +74,17 @@ WHERE Accounts.Username = ?;`, [username])
   if (user.UserType !== 'Staff') {
     return { success: false, message: 'Unauthorized: Only staff can create accounts' };
   }
+
+  if (!accountData || !['Student', 'Staff'].includes(accountData.userType)) throw new BadRequestException('Choose Student or Staff.');
+  for (const key of ['username', 'password', 'name', 'hkid', 'email'] as const) {
+    if (typeof accountData[key] !== 'string' || !accountData[key].trim()) throw new BadRequestException(key + ' is required.');
+  }
+  if (Buffer.byteLength(accountData.password, 'utf8') > 72) throw new BadRequestException('Password must be at most 72 bytes.');
+  if (accountData.username.length > 150) throw new BadRequestException('Username must be at most 150 characters.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountData.email)) throw new BadRequestException('Enter a valid email address.');
+  isoDate(accountData.dob, 'Date of birth');
+  isoDate(accountData.entryDt, 'Entry date');
+  positiveId(accountData.department, 'Department');
 
   const {
     address,
@@ -110,7 +124,6 @@ WHERE Accounts.Username = ?;`, [username])
       `INSERT INTO Users (Name, HKID, DOB, Address, Gender, Phone_No, Email, Emergency_Contact_Person, Emergency_Phone_No, Entry_DT, DID) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
       [name, hkid, dob, address, gender, phoneNo, email, emergencyContactPerson, emergencyPhoneNo, entryDt, department]
     );
-    console.log('New user created with ID:', newUser);
     const newUserId = newUser;
 
     // 2. Insert into Students or Staffs table based on userType
@@ -155,7 +168,7 @@ async listAccounts(user: any) {
   // If the user is a staff member, proceed to list the accounts
   let query = await this.dataSource.query(`SELECT 
 
-    Accounts.*,
+    Accounts.Username,
     Users.*,
     CASE 
         WHEN Staffs.Staff_ID IS NOT NULL THEN 'Staff'
