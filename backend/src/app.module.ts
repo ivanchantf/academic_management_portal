@@ -20,13 +20,21 @@ import { RequestModule } from './request/request.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { TeachModule } from './teach/teach.module.js';
 import { BackupModule } from './backup/backup.module.js';
+
 // Recreate __dirname for ES Module scope
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 @Module({
   imports: [
     DatabaseModule,
-
+    ServeStaticModule.forRoot({
+      rootPath: join(process.cwd(), 'uploads'),
+      serveRoot: '/api/uploads',
+      serveStaticOptions: {
+        fallthrough: false,
+        index: false,
+      },
+    }),
     AuthModule,
     ProfileModule,
     DepartmentModule,
